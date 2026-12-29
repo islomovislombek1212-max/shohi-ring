@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="tg"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Шоҳи Ринг</title>
+<style>
+body{margin:0;background:radial-gradient(#3a1520,#0c0c12 70%) fixed;color:#fff;font:600 15px system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+h1{color:#ffc53d;font-style:italic;margin:10px}
+button,input{font:700 15px system-ui;border:0;border-radius:10px;padding:12px;margin:4px}
+button{background:#2a2a38;color:#fff}button.sel{background:#ffc53d;color:#222}button.go{background:#e0352b}
+input{width:130px}
+#chars{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:420px;margin:auto;padding:0 6px}
+#chars button{font-size:12px;margin:0;border-bottom:6px solid}
+#hud{display:flex;justify-content:space-between;max-width:700px;margin:auto;gap:12px;padding:0 8px}#hud div{flex:1;text-align:left}#hud div+div{text-align:right}#hud i{display:block;height:12px;background:#4ade80;border-radius:6px;margin-bottom:3px}#hud u{display:block;height:5px;background:#ffc53d;border-radius:3px;margin-bottom:3px}#sp{background:#555}#sp.on{background:#ffc53d;color:#222}#code{text-align:center;font-size:22px}
+#pow{position:fixed;left:0;right:0;top:30%;font:900 italic 44px system-ui;color:#ffc53d;text-shadow:3px 3px 0 #b3261e;pointer-events:none}canvas{border-block:3px solid #ffc53d}#pad button{box-shadow:0 4px 0 #0008;border:2px solid #fff5}
+#win{color:#ffc53d;margin:4px;min-height:28px}
+canvas{width:100%;max-width:700px;display:block;margin:auto}
+#pad{display:flex;justify-content:space-between;max-width:700px;margin:auto;padding:8px}
+#pad button,#pad2 button{width:62px;height:62px;border-radius:50%;margin:2px;touch-action:none}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="menu"><h1>ШОҲИ РИНГ</h1><div id="chars"></div><p id="stat"></p>
+<button class="go" id="make">⚔️ Ҳуҷра сохтан</button><p>ё рамзи дӯстатонро нависед:</p><input id="code" inputmode="numeric" maxlength="4" placeholder="Рамз"><button class="go" id="join">Даромадан</button><p id="msg"></p></div>
+<div id="game" hidden><p id="top"></p><div id="hud"><div><i id="h0"></i><u id="e0"></u><span id="n0"></span></div><div><i id="h1"></i><u id="e1"></u><span id="n1"></span></div></div><h2 id="win"></h2><div id="pow"></div><canvas id="c" width="700" height="500"></canvas>
+<div id="pad"><div><button data-k="l">◀</button><button data-k="r">▶</button></div><div><button data-k="g">Сипар</button><button data-k="p" class="go">Мушт</button><button data-k="k" class="go">Лагад</button><button data-k="s" id="sp">⚡</button></div></div>
+<button id="again" class="go" hidden>Боз як бор</button><button id="out">Баромадан</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+// ном, ранг, ҷон, қувва, суръат
+const C=[['Шер','#e8a02a',100,10,4],['Барс','#d8d8e0',90,9,5.5],['Уқоб','#3b82f6',85,11,5],['Хирс','#8b5a2b',130,12,2.8],['Мор','#22c55e',95,8,6],['Гург','#8b8fa3',105,10,4.5],['Аждар','#e0352b',100,13,3.5],['Соя','#a855f7',80,14,4.8]];
+let pick=0,role='',F,keys={},inp={p:0,k:0,s:0,a:0},other=null,peer,conn,W=[0,0],over=false,wait=0,again=[0,0];
+C.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c[0];b.style.borderColor=c[1];b.onclick=()=>choose(i);$('chars').append(b)});
+function choose(i){pick=i;[...$('chars').children].forEach((b,n)=>b.className=n===i?'sel':'');$('stat').textContent=`Ҷон ${C[i][2]} · Қувва ${C[i][3]} · Суръат ${C[i][4]}`}
+choose(0);
+const fighter=(c,x)=>({c,x,h:C[c][2],a:'',t:0,g:false,p:-1,k:-1,s:-1,e:0,hit:0});
+function reset(a,b){F=[fighter(a,200),fighter(b,500)];wait=0}
+function control(f,o,i){
+ if(f.t>0)f.t--;else f.a='';
+ f.g=!!i.g&&!f.t;
+ if(!f.t&&!f.g){
+  f.x+=((i.r?1:0)-(i.l?1:0))*C[f.c][4];
+  const a=f.p<0?'':i.s>f.s&&f.e>=100?'s':i.k>f.k?'k':i.p>f.p?'p':'';
+  if(a){f.a=a;f.t={p:14,k:24,s:36}[a];if(a==='s')f.e=0;
+   if(Math.abs(f.x-o.x)<{p:90,k:115,s:135}[a]&&o.h>0){o.h=Math.max(0,o.h-C[f.c][3]*{p:1,k:1.5,s:2.8}[a]*(o.g?.2:1));o.x+=(o.x>f.x?1:-1)*(a==='s'?50:o.g?6:18);o.hit++;if(a!=='s')f.e=Math.min(100,f.e+(o.g?7:17));o.e=Math.min(100,o.e+9)}}
+ }
+ f.p=i.p;f.k=i.k;f.s=i.s;f.x=Math.max(40,Math.min(660,f.x));
+}
+const ren=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.setSize(700,500,false);ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=1.2;ren.shadowMap.type=THREE.PCFSoftShadowMap;ren.shadowMap.enabled=true;
+const sc=new THREE.Scene();sc.background=new THREE.Color(0x140a12);
+const cam=new THREE.PerspectiveCamera(42,700/500,.1,100);cam.position.set(0,3.2,9.5);cam.lookAt(0,1.2,0);
+sc.add(new THREE.HemisphereLight(0xffffff,0x332233,.8));
+const lamp=new THREE.DirectionalLight(0xffe2b0,.8);lamp.position.set(3,8,5);lamp.castShadow=true;lamp.shadow.mapSize.set(1024,1024);sc.add(lamp);
+sc.fog=new THREE.Fog(0x140a12,14,30);
+for(const [x,col] of [[-6,0x3366ff],[6,0xff3344]]){const l=new THREE.PointLight(col,1.3,16);l.position.set(x,4,-1);sc.add(l);
+ const beam=new THREE.Mesh(new THREE.ConeGeometry(1.6,7,20,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:.08,side:2,depthWrite:false}));beam.position.set(x*.6,3.5,-3);sc.add(beam)}
+function part(g,col,x,y,z,p=sc){const m=new THREE.Mesh(g,new THREE.MeshPhongMaterial({color:col,shininess:30}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const cube=(w,h,d)=>new THREE.BoxGeometry(w,h,d),tube=(a,b,h)=>new THREE.CylinderGeometry(a,b,h,12),orb=r=>new THREE.SphereGeometry(r,16,12);
+const mat=part(cube(11,.5,5),0x24406b,0,-.25,0),cv=document.createElement('canvas');cv.width=1024;cv.height=465;const q=cv.getContext('2d');
+q.fillStyle='#d9d4c7';q.fillRect(0,0,1024,465);q.strokeStyle='#b3261e';q.lineWidth=18;q.strokeRect(30,30,964,405);q.beginPath();q.arc(512,232,150,0,7);q.stroke();q.fillStyle='#1d2a4a';q.font='900 italic 66px sans-serif';q.textAlign='center';q.fillText('ШОҲИ РИНГ',512,255);
+const skinTop=new THREE.Mesh(new THREE.PlaneGeometry(11,5),new THREE.MeshPhongMaterial({map:new THREE.CanvasTexture(cv)}));skinTop.rotation.x=-1.5708;skinTop.position.y=.01;skinTop.receiveShadow=true;sc.add(skinTop);
+for(const x of [-5.4,5.4])for(const z of [-2.4,2.4])part(cube(.34,1.5,.34),x<0?0x2255dd:0xdd2233,x,1.3,z);part(cube(11.4,.6,5.4),0xe0352b,0,-.75,0);
+for(const x of [-5.4,5.4])for(const z of [-2.4,2.4])part(tube(.12,.12,2.2),0xdddddd,x,1.1,z);
+for(const y of [.7,1.3,1.9]){for(const z of [-2.4])part(cube(10.8,.05,.05),0xe0352b,0,y,z);for(const x of [-5.4,5.4])part(cube(.05,.05,4.8),0xe0352b,x,y,0)}
+const crowd=[];for(let i=0;i<90;i++)crowd.push(part(orb(.25),[0x553344,0x334466,0x665533][i%3],(i%30-15)*.75,.6+Math.floor(i/30)*.6,-5-Math.floor(i/30)));
+const flash=part(orb(.12),0xffffff,0,-9,0);flash.material.emissive.setHex(0xffffff);
+function model(col,id){const g=new THREE.Group(),skin=[0xe0ac7e,0xc68a5e,0x9c6644][id%3],dark=0x15151c;sc.add(g);g.rotation.order='YXZ';
+ const ball=(r,c,x,y,z,sx=1,sy=1,sz=1,p=g)=>{const m=part(orb(r),c,x,y,z,p);m.scale.set(sx,sy,sz);return m};
+ part(tube(.44,.27,.7),skin,0,1.55,0,g).scale.z=.62;
+ for(const x of [-.18,.18])ball(.2,skin,x,1.7,.15,1.1,.8,.6);
+ for(let k=0;k<6;k++)ball(.075,skin,k%2?.08:-.08,1.46-Math.floor(k/2)*.13,.17,1,.8,.6);
+ part(tube(.29,.33,.36),col,0,1.05,0,g).scale.z=.75;part(tube(.3,.3,.09),0xffc53d,0,1.23,0,g).scale.z=.75;ball(.09,0xffe58a,0,1.23,.23,1.3,.9,.4);
+ part(tube(.13,.17,.2),skin,0,1.96,0,g);ball(.25,skin,0,2.22,0,1,1.12,1);
+ for(const x of [-.09,.09]){ball(.045,0xffffff,x,2.25,.21);ball(.024,0x111111,x,2.25,.25);part(cube(.13,.03,.05),dark,x,2.32,.23,g)}
+ ball(.045,skin,0,2.17,.26);part(cube(.13,.025,.03),0x7a2f2f,0,2.08,.22,g);
+ if(id%4===0)ball(.27,dark,0,2.34,-.04,1,.7,1);else if(id%4===1)for(let k=0;k<5;k++)ball(.09,col,0,2.5-Math.abs(k-2)*.04,.14-k*.09);
+ else if(id%4===2){ball(.265,col,0,2.3,-.02,1,.75,1);part(cube(.52,.07,.06),dark,0,2.32,.23,g)}else{ball(.28,dark,0,2.32,-.08);ball(.16,dark,0,2.02,.13,1,.7,.7)}
+ const limb=(x,y,r,c1,c2,leg)=>{const a=new THREE.Group();a.position.set(x,y,0);g.add(a);ball(r*1.3,leg?col:skin,0,0,0,1,1,1,a);part(tube(r,r*.75,.45),c1,0,-.22,0,a);ball(r*1.05,c1,0,-.18,.03,1,1.5,1,a);
+  const b=new THREE.Group();b.position.y=-.46;a.add(b);ball(r*.8,c2,0,0,0,1,1,1,b);part(tube(r*.85,r*.55,.42),c2,0,-.21,0,b);
+  if(leg){part(tube(r*.75,r*.7,.22),dark,0,-.36,0,b);part(cube(.25,.14,.44),dark,0,-.49,.08,b)}else{part(tube(.1,.1,.12),0xffffff,0,-.37,0,b);ball(.19,col,0,-.52,.03,1,1.1,1,b)}
+  return[a,b]};
+ g.arms=[-.53,.53].map(x=>limb(x,1.82,.14,skin,skin));
+ g.legs=[-.2,.2].map(x=>limb(x,.96,.18,col,skin,true));
+ return g}
+const models=[null,null],seen=[0,0];let shake=0,au;
+const sparks=Array.from({length:14},()=>{const m=part(orb(.07),0xffd23f,0,-9,0);m.material.emissive.setHex(0xff8800);return m});let sparkT=0;
+function thud(){try{const o=au.createOscillator(),g=au.createGain();o.type='square';o.frequency.value=90;g.gain.setValueAtTime(.15,au.currentTime);g.gain.exponentialRampToValueAtTime(.001,au.currentTime+.12);o.connect(g).connect(au.destination);o.start();o.stop(au.currentTime+.12)}catch(e){}}
+function ease(o,v){o.rotation.x+=(v-o.rotation.x)*.5}
+function draw(){
+ F.forEach((f,n)=>{const c=C[f.c];let m=models[n];
+  if(!m||m.kind!==f.c){if(m)sc.remove(m);m=models[n]=model(c[1],f.c);m.kind=f.c;m.old=f.x}
+  const d=F[1-n].x>f.x?1:-1,dead=f.h<=0,walk=Math.abs(f.x-m.old)>.5?Math.sin(Date.now()/80)*.6:0;m.old=f.x;
+  m.position.set((f.x-350)/70,dead?.25:f.a==='s'?Math.sin(f.t/36*3.14)*.8:0,n?-.12:.12);m.rotation.y=d*1.45+(f.a==='s'?f.t*.35:0);
+  if(f.hit>seen[n]){shake=.25;sparkT=10;sparks.forEach(p=>{p.position.set((f.x-350)/70,1.8,.3);p.v=[(Math.random()-.5)*.25,Math.random()*.18,(Math.random()-.5)*.2]});thud();$('pow').textContent=['БАМ!','ЗАРБА!','БУМ!'][f.hit%3]}seen[n]=f.hit;ease(m,dead?-1.57:0);
+  m.arms.forEach(([a,b],k)=>{const hit=f.a==='s'||f.a==='p'&&k===(d>0?1:0);ease(a,f.g?-1.2:hit?-1.55:-.5);ease(b,f.g?-1.7:hit?0:-1.6)});
+  m.legs.forEach(([a,b],k)=>{const hit=(f.a==='k'||f.a==='s')&&k===(d>0?1:0);ease(a,hit?-1.6:(k?walk:-walk)+(k?.15:-.25));ease(b,hit?0:.25)});
+  $('h'+n).style.width=100*f.h/c[2]+'%';$('e'+n).style.width=f.e+'%';$('n'+n).textContent='★'.repeat(W[n])+' '+c[0]+((n===1)===(role==='b')?' (шумо)':'')});
+ const w=F[0].h<=0?1:F[1].h<=0?0:-1;
+ $('win').textContent=over?C[F[w<0?0:w].c][0]+' ЧЕМПИОН! 🏆':w>=0?C[F[w].c][0]+' раундро бурд!':'';
+ $('again').hidden=!over;$('sp').className=F[role==='b'?1:0].e>=100?'on':'';
+ if(sparkT>0){sparkT--;sparks.forEach(p=>{p.position.x+=p.v[0];p.position.y+=p.v[1];p.position.z+=p.v[2];p.v[1]-=.015})}else sparks.forEach(p=>p.position.y=-9);
+ shake*=.8;const mid=(F[0].x+F[1].x-700)/140,far=Math.abs(F[0].x-F[1].x)/70,now=Date.now();
+ cam.position.x+=(mid-cam.position.x)*.15;const cx=cam.position.x;cam.position.x+=(Math.random()-.5)*shake;cam.position.y=2.7;cam.position.z+=(Math.max(6,far*.9+2)-cam.position.z)*.1;cam.lookAt(cx,1.35,0);
+ models.forEach((m,n)=>{if(F[n].h>0&&F[n].a!=='s')m.position.y=Math.abs(Math.sin(now/220+n*2))*.05});
+ crowd.forEach((p,i)=>p.position.y=.6+Math.floor(i/30)*.6+(shake>.03?Math.abs(Math.sin(now/90+i))*.25:0));
+ if(Math.random()<.08)flash.position.set((Math.random()-.5)*20,1+Math.random()*2,-6);else flash.position.y=-9;
+ if(sparkT<4)$('pow').textContent='';
+ 
+ ren.render(sc,cam);
+}
+const ID='shohiring-tj-';
+const say=t=>$('msg').textContent=t,top2=t=>$('top').textContent=t;
+function stop(text){role='';try{peer&&peer.destroy()}catch(e){}peer=conn=other=null;$('game').hidden=true;$('menu').hidden=false;say(text||'')}
+function show(r){role=r;keys={};W=[0,0];over=false;again=[0,0];reset(pick,pick);$('menu').hidden=true;$('game').hidden=false}
+function link(c){conn=c;
+ c.on('data',d=>{if(role==='b'){F=d.F;W=d.W;over=d.over;top2('Онлайн — мубориза!')}
+  else{if(!other){reset(pick,d.c);again=[inp.a,d.a];top2('Онлайн — мубориза!')}other=d}});
+ c.on('close',()=>stop('Ҳариф баромад'));
+}
+function start(r,code){
+ try{au=au||new AudioContext()}catch(e){}
+ if(typeof Peer==='undefined')return say('Интернетро санҷед ва саҳифаро нав кунед');
+ try{peer&&peer.destroy()}catch(e){}
+ say('Пайваст мешавад…');
+ peer=r==='a'?new Peer(ID+code):new Peer();
+ peer.on('open',()=>{
+  if(r==='a'){show('a');top2('Рамз: '+code+' — ба дӯстатон фиристед');say('')}
+  else{const c=peer.connect(ID+code);
+   const timer=setTimeout(()=>{if(!c.open)stop('Пайваст нашуд. Ҳарду Wi-Fi ё шабакаи дигарро санҷед.')},15000);
+   c.on('open',()=>{clearTimeout(timer);show('b');link(c);say('')})}
+ });
+ peer.on('connection',c=>{if(conn){c.close();return}link(c)});
+ peer.on('disconnected',()=>{if(peer&&!peer.destroyed)peer.reconnect()});
+ peer.on('error',e=>{if(e.type==='peer-unavailable')stop('Чунин ҳуҷра нест');else if(e.type==='unavailable-id')start(r,newCode());else if(!conn||!conn.open)stop('Хатои пайваст: '+e.type)});
+}
+const newCode=()=>String(1000+Math.random()*9000|0);
+function host(){
+ if(F[0].h>0&&F[1].h>0){const me={...inp,...keys};control(F[0],F[1],me);control(F[1],F[0],other)}
+ else if(!over){wait++;if(wait===1){W[F[0].h>0?0:1]++;if(Math.max(...W)===2)over=true}
+  else if(wait>80&&!over)reset(F[0].c,F[1].c);else{for(const f of F)if(f.t>0)f.t--;else f.a=''}}
+ else if(inp.a>again[0]||other.a>again[1]){again=[inp.a,other.a];W=[0,0];over=false;reset(F[0].c,F[1].c)}
+}
+setInterval(()=>{
+ if(!role)return;
+ if(conn&&conn.open){
+  if(role==='b')conn.send({...inp,...keys,c:pick});
+  else if(other){host();conn.send({F,W,over})}
+ }
+ draw();
+},33);
+document.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k,tap=k==='p'||k==='k'||k==='s';
+ b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(tap)inp[k]++;else keys[k]=true});
+ for(const n of ['pointerup','pointercancel'])b.addEventListener(n,()=>keys[k]=false)});
+$('make').onclick=()=>start('a',newCode());
+$('join').onclick=()=>{const c=$('code').value.trim();c.length===4?start('b',c):say('Рамзи 4-рақамаро нависед')};
+$('again').onclick=()=>inp.a++;
+$('out').onclick=()=>stop();
+</script></body></html>
